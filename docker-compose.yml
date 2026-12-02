@@ -1,0 +1,60 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: plantsnpdb-redis
+    restart: unless-stopped
+    expose:
+      - "6379"
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: plantsnpdb-api
+    restart: unless-stopped
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - PIPELINE_DB_PATH=/pipeline_io/pipeline.db
+      - PIPELINE_IO_DIR=/pipeline_io
+      - DATA_DIR=/app/data
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET before starting Compose}
+      - MMSEQS_DB_DIR=/mmseqs2_db
+    volumes:
+      - ${PLANTSNPDB_DATA_DIR:-./data}:/app/data:ro
+      - ${PLANTSNPDB_DB_FILE:-./backend/plantsnpdb.sqlite}:/app/backend/plantsnpdb.sqlite:ro
+      - ${PLANTSNPDB_PIPELINE_DIR:-./.local/pipeline-io}:/pipeline_io
+      - ${PLANTSNPDB_MMSEQS_DIR:-./mmseqs2_db}:/mmseqs2_db:ro
+    expose:
+      - "8000"
+    depends_on:
+      - redis
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: plantsnpdb-worker
+    restart: unless-stopped
+    command: celery -A app.tasks.celery_app worker --loglevel=info
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - PIPELINE_DB_PATH=/pipeline_io/pipeline.db
+      - PIPELINE_IO_DIR=/pipeline_io
+      - DATA_DIR=/app/data
+    volumes:
+      - ${PLANTSNPDB_DATA_DIR:-./data}:/app/data:ro
+      - ${PLANTSNPDB_PIPELINE_DIR:-./.local/pipeline-io}:/pipeline_io
+    depends_on:
+      - redis
+
+  frontend:
+    image: nginx:alpine
+    container_name: plantsnpdb-web
+    restart: unless-stopped
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "18080:80"
+    depends_on:
+      - backend

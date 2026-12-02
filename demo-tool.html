@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PlantSNPDB - Genomic Analysis Tool (Demo)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Vue 3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- Element Plus -->
+  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+  <script src="https://unpkg.com/element-plus"></script>
+  <script src="https://unpkg.com/@element-plus/icons-vue"></script>
+  <!-- D3.js -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', -apple-system, sans-serif; }
+    .fade-up-enter-active { transition: all 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+    .fade-up-enter-from { opacity: 0; transform: translateY(30px); }
+    .custom-tool-select .el-input__wrapper { background-color: transparent !important; box-shadow: none !important; border: none !important; padding: 0 !important; }
+    .custom-tool-select .el-input__inner { color: white !important; font-weight: 800 !important; font-size: 1.1rem !important; }
+    .custom-table .el-table__header-wrapper th { background-color: #f8fafc; color: #1e293b; font-weight: 800; text-transform: uppercase; font-size: 0.65rem; padding: 12px 0; border-bottom: 2px solid #e2e8f0; }
+    .seq-container { font-family: 'Courier New', monospace; font-size: 13px; line-height: 2; letter-spacing: 0.1em; }
+  </style>
+</head>
+<body class="bg-slate-50">
+<div id="app">
+  <!-- Navigation -->
+  <nav class="bg-[#064e3b] shadow-lg sticky top-0 z-50 border-b border-emerald-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between h-16 items-center">
+        <div class="flex items-center cursor-pointer">
+          <span class="text-3xl tracking-tighter text-white font-black">
+            Plant <span class="text-emerald-400">SNP</span> Database
+          </span>
+        </div>
+        <div class="hidden md:flex space-x-10 items-center">
+          <a href="#" class="text-emerald-50 hover:text-white font-bold text-base transition-all hover:scale-105">Home</a>
+          <a href="#" class="text-emerald-50 hover:text-white font-bold text-base transition-all hover:scale-105">Data</a>
+          <a href="#" class="text-white border-b-2 border-emerald-400 pb-1 font-bold text-base transition-all hover:scale-105">Tool</a>
+          <a href="#" class="text-emerald-50 hover:text-white font-bold text-base transition-all hover:scale-105">JBrowse</a>
+          <a href="#" class="text-emerald-50 hover:text-white font-bold text-base transition-all hover:scale-105">About Us</a>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Tool Header -->
+  <div class="bg-gradient-to-r from-emerald-900 to-green-800 text-white py-12 px-8 shadow-lg relative overflow-hidden">
+    <div class="max-w-7xl mx-auto relative z-10">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div>
+          <h1 class="text-4xl font-black mb-2 tracking-tight">Genomic Analysis Tool</h1>
+          <p class="text-green-100/80 text-lg font-medium">Explore high-resolution variations and gene structures across species.</p>
+        </div>
+        <div class="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20 shadow-inner min-w-[300px]">
+          <div class="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-200 mb-2">Species Context</div>
+          <el-select v-model="currentSpecies" class="w-full custom-tool-select">
+            <el-option v-for="sp in speciesList" :key="sp.id" :label="sp.label" :value="sp.id"></el-option>
+          </el-select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="max-w-7xl mx-auto px-8 py-10 w-full">
+
+    <!-- Search Bar -->
+    <div class="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-8 border border-slate-100 mb-10">
+      <div class="flex flex-col md:flex-row gap-6 items-end">
+        <div class="flex-grow">
+          <label class="block text-sm font-bold text-slate-400 uppercase tracking-widest mb-3 ml-1">Gene Identifier</label>
+          <el-input v-model="geneId" placeholder="e.g. Ghir_A01_G00004" class="!h-14 !rounded-2xl text-lg font-bold shadow-sm" @keyup.enter="handleSearch">
+            <template #prefix><el-icon class="ml-2"><search /></el-icon></template>
+          </el-input>
+        </div>
+        <el-button color="#064e3b" class="!h-14 !px-10 !rounded-2xl text-lg font-bold shadow-lg hover:shadow-xl transition-all" :loading="loading" @click="handleSearch">Search</el-button>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <transition name="fade-up">
+      <div v-if="geneData" class="space-y-10">
+
+        <!-- Gene Track -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden relative">
+          <div class="bg-slate-50 px-8 py-4 border-b border-slate-100 flex items-center justify-between">
+            <span class="text-xs font-black text-slate-800 uppercase tracking-widest">Interactive Genomic View</span>
+          </div>
+          <div class="p-2 pt-6">
+            <div id="gene-track" class="w-full min-h-[520px] relative"></div>
+          </div>
+          <div id="track-tooltip" class="fixed hidden bg-slate-900/95 backdrop-blur-xl text-white p-5 rounded-2xl text-xs font-medium pointer-events-none z-[100] border border-white/20 shadow-2xl min-w-[240px] leading-relaxed"></div>
+        </div>
+
+        <!-- Genomic Summary -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="px-8 py-5 border-b border-slate-100 flex items-center gap-3">
+            <el-icon class="text-emerald-600" :size="18"><info-filled /></el-icon>
+            <h3 class="text-sm font-black text-slate-800 uppercase tracking-[0.15em]">Genomic Summary</h3>
+          </div>
+          <div class="p-8 grid grid-cols-1 md:grid-cols-4 gap-6">
+            <div v-for="(val, key) in summaryItems" :key="key" class="bg-slate-50 p-6 rounded-2xl border border-slate-200/50 hover:bg-emerald-50/30 transition-colors">
+              <div class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">{{ key }}</div>
+              <div class="text-xl font-black text-slate-800">{{ val }}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Variant Table -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="px-8 py-5 border-b border-slate-100 flex items-center gap-3">
+            <el-icon class="text-emerald-600" :size="18"><trend-charts /></el-icon>
+            <h3 class="text-sm font-black text-slate-800 uppercase tracking-[0.15em]">Variant Table</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 sticky top-0">
+                <tr>
+                  <th class="px-6 py-3 text-left text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap" @click="sortSnpsBy('pos')">
+                    Position
+                    <span v-if="snpSortKey === 'pos'" class="ml-1 text-slate-400">{{ snpSortOrder === 'asc' ? '&#9650;' : '&#9660;' }}</span>
+                    <span v-else class="ml-1 text-slate-300">&#8693;</span>
+                  </th>
+                  <th class="px-6 py-3 text-left text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 whitespace-nowrap">Ref</th>
+                  <th class="px-6 py-3 text-left text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 whitespace-nowrap">Alt</th>
+                  <th class="px-6 py-3 text-left text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 whitespace-nowrap">Variation Accession</th>
+                  <th class="px-6 py-3 text-right text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 whitespace-nowrap">Qual Score</th>
+                  <th class="px-6 py-3 text-center text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 whitespace-nowrap">Phenotype</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(snp, idx) in sortedSnps" :key="idx"
+                    class="border-b border-slate-100 transition-colors hover:bg-slate-50/60">
+                  <td class="px-6 py-3 font-bold text-slate-700 whitespace-nowrap">{{ snp.pos }}</td>
+                  <td class="px-6 py-3 text-slate-600 whitespace-nowrap">{{ snp.ref }}</td>
+                  <td class="px-6 py-3 text-slate-600 whitespace-nowrap">{{ snp.alt }}</td>
+                  <td class="px-6 py-3 whitespace-nowrap">
+                    <span class="text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-100/50">{{ snp.id }}</span>
+                  </td>
+                  <td class="px-6 py-3 text-slate-600 text-right whitespace-nowrap">{{ snp.qual }}</td>
+                  <td class="px-6 py-3 text-center whitespace-nowrap">
+                    <button class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black px-4 py-1.5 rounded-full transition-colors">Analyze</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- CDS Sequence -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="px-8 py-5 border-b border-slate-100 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <el-icon class="text-emerald-600" :size="18"><collection /></el-icon>
+              <h3 class="text-sm font-black text-slate-800 uppercase tracking-[0.15em]">CDS Sequence (DNA)</h3>
+            </div>
+            <div class="flex items-center gap-4">
+              <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Length: {{ cdsSequence.length }} bp</span>
+              <el-button size="small" type="primary" link class="!font-black uppercase tracking-widest text-[10px] border border-emerald-200 px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 transition-colors" @click="copyCDS">Copy FastA</el-button>
+            </div>
+          </div>
+          <div class="p-8">
+            <sequence-highlighter :sequence="cdsSequence" :highlights="cdsHighlights" />
+          </div>
+        </div>
+
+        <!-- Protein Sequence -->
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="px-8 py-5 border-b border-slate-100 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <el-icon class="text-emerald-600" :size="18"><memo /></el-icon>
+              <h3 class="text-sm font-black text-slate-800 uppercase tracking-[0.15em]">Protein Sequence</h3>
+            </div>
+            <div class="flex items-center gap-4">
+              <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">AA Count: {{ proteinSequence.length }}</span>
+              <el-button size="small" type="primary" link class="!font-black uppercase tracking-widest text-[10px] border border-emerald-200 px-3 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 transition-colors" @click="copyProtein">Copy FastA</el-button>
+            </div>
+          </div>
+          <div class="p-8">
+            <sequence-highlighter :sequence="proteinSequence" :highlights="proteinHighlights" dark />
+          </div>
+        </div>
+
+        <!-- Cross-Species Comparison -->
+        <cross-species-comparison :species-id="currentSpecies" :gene-id="geneId" />
+
+      </div>
+    </transition>
+
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 mt-auto py-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+      <div class="text-slate-500 font-medium text-sm">&copy; 2026 PlantSNPDB Consortium. All rights reserved.</div>
+    </div>
+  </footer>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, nextTick } = Vue;
+const { ElMessage } = ElementPlus;
+
+/* ============================================================
+   SequenceHighlighter Component
+   ============================================================ */
+const SequenceHighlighter = {
+  props: ['sequence', 'highlights', 'dark'],
+  setup(props) {
+    const highlightMap = computed(() => {
+      const map = {};
+      (props.highlights || []).forEach(h => {
+        if (h.pos !== null && h.pos !== undefined) map[h.pos] = h;
+      });
+      return map;
+    });
+    const getClass = (i) => {
+      if (highlightMap.value[i]) return 'bg-amber-200 text-amber-900 font-bold rounded px-0.5 border border-amber-300 shadow-sm animate-pulse';
+      return '';
+    };
+    const getTitle = (i) => {
+      const h = highlightMap.value[i];
+      return h ? `SNP: ${h.id} (${h.ref} -> ${h.alt}) at pos ${h.pos + 1}` : '';
+    };
+    return { highlightMap, getClass, getTitle };
+  },
+  template: `
+    <div class="seq-container p-4 rounded-xl break-all shadow-inner overflow-y-auto max-h-[300px]"
+         :class="dark ? 'bg-slate-950 text-emerald-400 border border-slate-800' : 'bg-white border border-slate-200'">
+      <span v-for="(char, i) in sequence" :key="i"
+            :class="[getClass(i), 'transition-all duration-300 hover:bg-sky-100 cursor-pointer select-none']"
+            :title="getTitle(i)">
+        <template v-if="highlightMap[i]">
+          <span class="inline-flex items-center px-1">
+            <span class="opacity-60">{{ char }}</span>
+            <span class="mx-0.5 opacity-30">→</span>
+            <span class="text-rose-600 underline decoration-2">{{ highlightMap[i].alt }}</span>
+          </span>
+        </template>
+        <template v-else>{{ char }}</template>
+      </span>
+    </div>
+  `
+};
+
+/* ============================================================
+   CrossSpeciesComparison Component (Full Demo)
+   ============================================================ */
+const CrossSpeciesComparison = {
+  props: ['speciesId', 'geneId'],
+  setup(props) {
+    const comparisons = ref([]);
+    const selectedSpecies = ref(null);
+    const results = ref([]);
+    const loadingAvailable = ref(false);
+    const loadingResults = ref(false);
+    const sortKey = ref('');
+    const sortOrder = ref('asc');
+
+    const tableColumns = [
+      { key: 'gene1', label: 'Gene A' },
+      { key: 'gene2', label: 'Gene B' },
+      { key: 'Dn', label: 'Dn' },
+      { key: 'Ds', label: 'Ds' },
+      { key: 'Pn', label: 'Pn' },
+      { key: 'Ps', label: 'Ps' },
+      { key: 'pi_test_mean', label: 'Pi (A)' },
+      { key: 'pi_ref_mean', label: 'Pi (B)' },
+      { key: 'NI_MK', label: 'NI (MK)' },
+      { key: 'p_val_MK', label: 'p (MK)' },
+      { key: 'NI_MKA', label: 'NI (MKA)' },
+      { key: 'p_val_MKA', label: 'p (MKA)' },
+    ];
+
+    const sortedResults = computed(() => {
+      if (!sortKey.value) return results.value;
+      const sorted = [...results.value].sort((a, b) => {
+        const aVal = a[sortKey.value];
+        const bVal = b[sortKey.value];
+        if (typeof aVal === 'string' && typeof bVal === 'string') {
+          return sortOrder.value === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+        }
+        const na = Number(aVal) || 0;
+        const nb = Number(bVal) || 0;
+        return sortOrder.value === 'asc' ? na - nb : nb - na;
+      });
+      return sorted;
+    });
+
+    const formatSpeciesName = (name) => name.replace(/_/g, ' ');
+    const formatNum = (val) => {
+      if (val === null || val === undefined) return 'N/A';
+      if (val === 0) return '0';
+      const abs = Math.abs(val);
+      if (abs >= 0.01) return val.toFixed(4);
+      const decimals = Math.max(4, Math.ceil(-Math.log10(abs)) + 2);
+      return val.toFixed(decimals);
+    };
+    const truncate = (str, max) => str.length > max ? str.slice(0, max) + '...' : str;
+    const sortBy = (key) => {
+      if (sortKey.value === key) sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc';
+      else { sortKey.value = key; sortOrder.value = 'asc'; }
+    };
+
+    /* ---- MOCK DATA ---- */
+    const mockComparisons = [
+      { species: 'Arachis_hypogaea', gene_pairs: [
+        { gene1: 'Ghir_A05_G03165', gene2: 'gene-DS421_5g03165' },
+        { gene1: 'Ghir_A05_G03165', gene2: 'gene-DS421_5g03166' },
+        { gene1: 'Ghir_A05_G03165', gene2: 'gene-DS421_5g03167' }
+      ]},
+      { species: 'Fragaria_spp', gene_pairs: [
+        { gene1: 'Ghir_A05_G03165', gene2: 'FvH4_c5g03165' },
+        { gene1: 'Ghir_A05_G03165', gene2: 'FvH4_c5g03166' }
+      ]}
+    ];
+
+    const mockResults = {
+      'Arachis_hypogaea': [
+        { gene1: 'Ghir_A05_G03165', gene2: 'gene-DS421_5g03165', Dn: 94, Ds: 80, Pn: 4, Ps: 3, num_test_div: 10, num_ref_div: 8, pi_test_mean: 0.00250, pi_ref_mean: 0.00237, NI_MK: 0.8813, p_val_MK: 1.0000, NI_MKA: 0.4684, p_val_MKA: 0.6978 },
+        { gene1: 'Ghir_A05_G03165', gene2: 'gene-DS421_5g03166', Dn: 120, Ds: 95, Pn: 6, Ps: 4, num_test_div: 15, num_ref_div: 10, pi_test_mean: 0.00310, pi_ref_mean: 0.00280, NI_MK: 0.9210, p_val_MK: 0.8500, NI_MKA: 0.5120, p_val_MKA: 0.6200 },
+        { gene1: 'Ghir_A05_G03165', gene2: 'gene-DS421_5g03167', Dn: 88, Ds: 72, Pn: 3, Ps: 2, num_test_div: 9, num_ref_div: 7, pi_test_mean: 0.00295, pi_ref_mean: 0.00265, NI_MK: 0.8750, p_val_MK: 0.9200, NI_MKA: 0.4450, p_val_MKA: 0.7100 }
+      ],
+      'Fragaria_spp': [
+        { gene1: 'Ghir_A05_G03165', gene2: 'FvH4_c5g03165', Dn: 156, Ds: 110, Pn: 8, Ps: 5, num_test_div: 18, num_ref_div: 12, pi_test_mean: 0.00325, pi_ref_mean: 0.00290, NI_MK: 0.9450, p_val_MK: 0.7800, NI_MKA: 0.5800, p_val_MKA: 0.5500 },
+        { gene1: 'Ghir_A05_G03165', gene2: 'FvH4_c5g03166', Dn: 72, Ds: 60, Pn: 2, Ps: 3, num_test_div: 7, num_ref_div: 5, pi_test_mean: 0.00280, pi_ref_mean: 0.00250, NI_MK: 0.8120, p_val_MK: 1.0000, NI_MKA: 0.3900, p_val_MKA: 0.6800 }
+      ]
+    };
+
+    const fetchAvailable = async () => {
+      loadingAvailable.value = true;
+      await new Promise(r => setTimeout(r, 600));
+      comparisons.value = mockComparisons;
+      selectedSpecies.value = null;
+      results.value = [];
+      loadingAvailable.value = false;
+    };
+
+    const selectSpecies = async (species) => {
+      selectedSpecies.value = species;
+      results.value = [];
+      loadingResults.value = true;
+      await new Promise(r => setTimeout(r, 800));
+      results.value = mockResults[species] || [];
+      loadingResults.value = false;
+      Vue.nextTick(() => drawComparisonTrack());
+    };
+
+    Vue.watch(() => props.geneId, () => { fetchAvailable(); }, { immediate: true });
+
+    /* ---- Gene B Mock Structures ---- */
+    /* Same 5-block layout as geneA, with slight offsets per species */
+    const geneBStructures = {
+      'gene-DS421_5g03165': {
+        gene: { id: 'gene-DS421_5g03165', chrom: 'B03', start: 38875000, end: 38900000, strand: '+' },
+        features: [
+          { type: 'five_prime_UTR', start: 38876000, end: 38876300 },
+          { type: 'CDS', start: 38876300, end: 38876850 },
+          { type: 'CDS', start: 38882100, end: 38882700 },
+          { type: 'CDS', start: 38887100, end: 38887900 },
+          { type: 'CDS', start: 38892000, end: 38892600 },
+          { type: 'CDS', start: 38896600, end: 38897200 },
+          { type: 'three_prime_UTR', start: 38897200, end: 38897500 },
+        ],
+        snps: [
+          { pos: 38876500, ref: 'T', alt: 'C', id: 'SNP_38876500' },
+          { pos: 38882300, ref: 'A', alt: 'G', id: 'SNP_38882300' },
+          { pos: 38887400, ref: 'C', alt: 'T', id: 'SNP_38887400' },
+          { pos: 38892200, ref: 'G', alt: 'A', id: 'SNP_38892200' },
+          { pos: 38896800, ref: 'T', alt: 'A', id: 'SNP_38896800' },
+        ]
+      },
+      'gene-DS421_5g03166': {
+        gene: { id: 'gene-DS421_5g03166', chrom: 'B03', start: 38875000, end: 38900000, strand: '+' },
+        features: [
+          { type: 'five_prime_UTR', start: 38876200, end: 38876400 },
+          { type: 'CDS', start: 38876400, end: 38876800 },
+          { type: 'CDS', start: 38882000, end: 38882600 },
+          { type: 'CDS', start: 38887000, end: 38887700 },
+          { type: 'CDS', start: 38892200, end: 38892800 },
+          { type: 'CDS', start: 38896500, end: 38897100 },
+          { type: 'three_prime_UTR', start: 38897100, end: 38897400 },
+        ],
+        snps: [
+          { pos: 38876500, ref: 'G', alt: 'A', id: 'SNP_38876500' },
+          { pos: 38882400, ref: 'C', alt: 'T', id: 'SNP_38882400' },
+          { pos: 38887300, ref: 'T', alt: 'C', id: 'SNP_38887300' },
+          { pos: 38892500, ref: 'A', alt: 'G', id: 'SNP_38892500' },
+          { pos: 38896800, ref: 'G', alt: 'A', id: 'SNP_38896800' },
+        ]
+      },
+      'gene-DS421_5g03167': {
+        gene: { id: 'gene-DS421_5g03167', chrom: 'B03', start: 38875000, end: 38900000, strand: '+' },
+        features: [
+          { type: 'five_prime_UTR', start: 38876000, end: 38876200 },
+          { type: 'CDS', start: 38876200, end: 38876900 },
+          { type: 'CDS', start: 38882200, end: 38882800 },
+          { type: 'CDS', start: 38887200, end: 38888000 },
+          { type: 'CDS', start: 38892100, end: 38892700 },
+          { type: 'CDS', start: 38896700, end: 38897300 },
+          { type: 'three_prime_UTR', start: 38897300, end: 38897600 },
+        ],
+        snps: [
+          { pos: 38876500, ref: 'A', alt: 'G', id: 'SNP_38876500' },
+          { pos: 38882500, ref: 'T', alt: 'C', id: 'SNP_38882500' },
+          { pos: 38887600, ref: 'G', alt: 'A', id: 'SNP_38887600' },
+          { pos: 38892400, ref: 'C', alt: 'T', id: 'SNP_38892400' },
+          { pos: 38896900, ref: 'A', alt: 'G', id: 'SNP_38896900' },
+        ]
+      },
+      'FvH4_c5g03165': {
+        gene: { id: 'FvH4_c5g03165', chrom: 'LG5', start: 38875000, end: 38900000, strand: '+' },
+        features: [
+          { type: 'five_prime_UTR', start: 38876100, end: 38876300 },
+          { type: 'CDS', start: 38876300, end: 38876700 },
+          { type: 'CDS', start: 38882000, end: 38882500 },
+          { type: 'CDS', start: 38887000, end: 38887800 },
+          { type: 'CDS', start: 38892000, end: 38892500 },
+          { type: 'CDS', start: 38896600, end: 38897200 },
+          { type: 'three_prime_UTR', start: 38897200, end: 38897500 },
+        ],
+        snps: [
+          { pos: 38876400, ref: 'T', alt: 'C', id: 'SNP_38876400' },
+          { pos: 38882200, ref: 'A', alt: 'G', id: 'SNP_38882200' },
+          { pos: 38887500, ref: 'C', alt: 'T', id: 'SNP_38887500' },
+          { pos: 38892200, ref: 'G', alt: 'A', id: 'SNP_38892200' },
+          { pos: 38897000, ref: 'T', alt: 'A', id: 'SNP_38897000' },
+        ]
+      },
+      'FvH4_c5g03166': {
+        gene: { id: 'FvH4_c5g03166', chrom: 'LG5', start: 38875000, end: 38900000, strand: '+' },
+        features: [
+          { type: 'five_prime_UTR', start: 38876000, end: 38876200 },
+          { type: 'CDS', start: 38876200, end: 38876800 },
+          { type: 'CDS', start: 38882200, end: 38882700 },
+          { type: 'CDS', start: 38887100, end: 38887800 },
+          { type: 'CDS', start: 38892100, end: 38892600 },
+          { type: 'CDS', start: 38896500, end: 38897100 },
+          { type: 'three_prime_UTR', start: 38897100, end: 38897400 },
+        ],
+        snps: [
+          { pos: 38876600, ref: 'G', alt: 'A', id: 'SNP_38876600' },
+          { pos: 38882400, ref: 'C', alt: 'T', id: 'SNP_38882400' },
+          { pos: 38887400, ref: 'T', alt: 'C', id: 'SNP_38887400' },
+          { pos: 38892300, ref: 'A', alt: 'G', id: 'SNP_38892300' },
+          { pos: 38896800, ref: 'G', alt: 'A', id: 'SNP_38896800' },
+        ]
+      }
+    };
+
+    /* ---- Comparison Track Drawing ---- */
+    const drawComparisonTrack = () => {
+      const container = document.getElementById('comparison-track');
+      if (!container || !results.value.length) return;
+      container.innerHTML = '';
+
+      const width = container.clientWidth;
+      const height = 460;
+      const margin = { top: 20, right: 40, bottom: 50, left: 220 };
+      const svg = d3.select('#comparison-track').append('svg')
+        .attr('width', width).attr('height', height)
+        .attr('viewBox', `0 0 ${width} ${height}`);
+
+      // Use first result's gene pair to determine structures
+      const firstResult = results.value[0];
+      const geneAId = firstResult.gene1;
+      const geneBId = firstResult.gene2;
+      const geneAFeatures = [
+        { type: 'five_prime_UTR', start: 38876000, end: 38876300 },
+        { type: 'CDS', start: 38876300, end: 38876800 },
+        { type: 'CDS', start: 38882000, end: 38882600 },
+        { type: 'CDS', start: 38887000, end: 38887800 },
+        { type: 'CDS', start: 38892000, end: 38892700 },
+        { type: 'CDS', start: 38896500, end: 38897200 },
+        { type: 'three_prime_UTR', start: 38897200, end: 38897500 },
+      ];
+      const geneA = {
+        gene: { id: geneAId, chrom: 'A05', start: 38875000, end: 38900000, strand: '+' },
+        features: geneAFeatures,
+        snps: [
+          { pos: 38876500, ref: 'A', alt: 'G', id: 'SNP_38876500' },
+          { pos: 38876700, ref: 'C', alt: 'T', id: 'SNP_38876700' },
+          { pos: 38882300, ref: 'G', alt: 'A', id: 'SNP_38882300' },
+          { pos: 38882500, ref: 'T', alt: 'C', id: 'SNP_38882500' },
+          { pos: 38887300, ref: 'A', alt: 'T', id: 'SNP_38887300' },
+          { pos: 38887600, ref: 'C', alt: 'G', id: 'SNP_38887600' },
+          { pos: 38892300, ref: 'G', alt: 'A', id: 'SNP_38892300' },
+          { pos: 38896800, ref: 'A', alt: 'G', id: 'SNP_38896800' },
+        ]
+      };
+      const geneB = geneBStructures[geneBId] || geneBStructures['gene-DS421_5g03165'];
+
+      // Unified x scale covering both genes
+      const allStarts = [geneA.gene.start, geneB.gene.start];
+      const allEnds = [geneA.gene.end, geneB.gene.end];
+      const minStart = Math.min(...allStarts);
+      const maxEnd = Math.max(...allEnds);
+      const pad = (maxEnd - minStart) * 0.05;
+      const x = d3.scaleLinear()
+        .domain([minStart - pad, maxEnd + pad])
+        .range([margin.left, width - margin.right]);
+
+      const trackHeight = 22;
+      const rowGap = 70;
+      const rowAY = 160;
+      const rowBY = rowAY + rowGap;
+
+      const drawGeneRow = (geneData, y, label, direction = 'above') => {
+        const gD = geneData.gene;
+        const features = geneData.features || [];
+        const cdss = features.filter(f => f.type === 'CDS').sort((a, b) => a.start - b.start);
+        const utrs = features.filter(f => f.type.includes('UTR')).sort((a, b) => a.start - b.start);
+        // Compute contiguous blocks from CDS + UTR (for intron line drawing)
+        const _all = [...cdss, ...utrs].map(f => ({ start: f.start, end: f.end })).sort((a, b) => a.start - b.start);
+        const blocks = [];
+        _all.forEach(f => {
+          if (blocks.length === 0 || f.start > blocks[blocks.length - 1].end) { blocks.push({ start: f.start, end: f.end }); }
+          else { blocks[blocks.length - 1].end = Math.max(blocks[blocks.length - 1].end, f.end); }
+        });
+        const sign = direction === 'above' ? -1 : 1;   // 标签和 dot 偏离 track 的方向
+        const trackTop = y - trackHeight / 2;
+        const trackBottom = y + trackHeight / 2;
+        const trackEdge = direction === 'above' ? trackTop : trackBottom;  // 红点所在侧的 track 边缘
+
+        // Gene name label
+        svg.append('text')
+          .attr('x', margin.left - 12)
+          .attr('y', y + 5)
+          .attr('text-anchor', 'end')
+          .attr('font-size', '12px')
+          .attr('font-weight', '700')
+          .attr('font-style', 'italic')
+          .attr('fill', '#334155')
+          .text(label);
+
+        // CDS
+        cdss.forEach(f => {
+          svg.append('rect')
+            .attr('x', x(f.start))
+            .attr('y', y - trackHeight/2)
+            .attr('width', Math.max(2, x(f.end) - x(f.start)))
+            .attr('height', trackHeight)
+            .attr('fill', '#1e293b')
+            .attr('rx', 1);
+        });
+
+        // UTR
+        utrs.forEach(f => {
+          svg.append('rect')
+            .attr('x', x(f.start))
+            .attr('y', y - trackHeight/2)
+            .attr('width', Math.max(2, x(f.end) - x(f.start)))
+            .attr('height', trackHeight)
+            .attr('fill', '#94a3b8')
+            .attr('rx', 1);
+        });
+
+        // Intron lines
+        for (let i = 0; i < blocks.length - 1; i++) {
+          svg.append('line')
+            .attr('x1', x(blocks[i].end))
+            .attr('x2', x(blocks[i+1].start))
+            .attr('y1', y)
+            .attr('y2', y)
+            .attr('stroke', '#64748b')
+            .attr('stroke-width', 1.5);
+        }
+
+        // SNPs (分叉虚线 + 竖排标签；按 direction 分上下两片天空，避免行间互相挤占)
+        const snps = geneData.snps || [];
+        const dotY = trackEdge + sign * 30;  // 红点离 track 边缘 30px (与顶部 track 一致)
+
+        // 按 x 排序并聚类
+        const clusterGap = 45;
+        const sorted = snps.map((s) => ({ ...s, sx: x(s.pos) })).sort((a, b) => a.sx - b.sx);
+        const clusters = [];
+        sorted.forEach((s) => {
+          if (clusters.length === 0) { clusters.push([s]); return; }
+          const last = clusters[clusters.length - 1];
+          if (s.sx - last[last.length - 1].sx < clusterGap) { last.push(s); } else { clusters.push([s]); }
+        });
+
+        const tooltip = d3.select('#track-tooltip');
+        clusters.forEach((cluster) => {
+          const n = cluster.length;
+          const baseHeight = 42;   // 离 track 边缘的距离 (留出 dot 30 + 文字起点 12)
+          const heightStep = 16;   // 同一 cluster 内错峰
+          // 横向偏移 (与顶部 track 一致：min 60px, 单 SNP 间距 14px)
+          const maxOffset = n > 1
+            ? Math.min(60, (n - 1) * 14)
+            : 0;
+          const step = n > 1 ? (2 * maxOffset) / (n - 1) : 0;
+
+          cluster.forEach((snp, idx) => {
+            const hOffset = n > 1 ? -maxOffset + idx * step : 0;
+            const vOffset = baseHeight + idx * heightStep + (n > 1 ? 10 : 0);
+            const labelX = snp.sx + hOffset;
+            // 标签 Y：与顶部 track 镜像
+            //   above: labelY = trackTop - vOffset  (labelY 在 track 顶部之上)
+            //   below: labelY = trackBottom + vOffset (labelY 在 track 底部之下)
+            const labelY = (direction === 'above' ? trackTop : trackBottom) + sign * vOffset;
+
+            // 竖直虚线 (从 track 边缘到红点) — 与顶部 track 一致
+            //   above: y1=trackTop, y2=dotY+4 (红点 30px 之上, 4px 缓冲)
+            //   below: y1=trackBottom, y2=dotY-4
+            const vertLine = svg.append('line')
+              .attr('x1', snp.sx).attr('x2', snp.sx)
+              .attr('y1', trackEdge).attr('y2', dotY - sign * 4)
+              .attr('stroke', '#e8412e').attr('stroke-width', 1).attr('stroke-dasharray', '2,2').attr('opacity', 0.7);
+
+            // 分叉虚线 (从红点斜向到文字"近 track 端"外 6px) — 与顶部 track 完全一致
+            //   文字 rotate(-90) + (x=3, y=0) 后实际起点 (labelX, labelY+3), 文字长 60-72px
+            //   短分叉虚线 y2=labelY+sign*6, 长度 18-26px, 紧贴文字"近 track 端"但不进入文字主体
+            //   视觉上 = 顶部 track 的"红点 ↔ 标签底部"短线
+            const branchLine = svg.append('line')
+              .attr('x1', snp.sx).attr('x2', labelX)
+              .attr('y1', dotY).attr('y2', labelY + sign * 6)
+              .attr('stroke', '#e8412e').attr('stroke-width', 1).attr('stroke-dasharray', '2,2').attr('opacity', 0.7);
+
+            // 红点
+            const redDot = svg.append('circle')
+              .attr('cx', snp.sx).attr('cy', dotY)
+              .attr('r', 3.5).attr('fill', '#e8412e');
+
+            // 竖排文字标签 (旋转 -90°)
+            // 文字绘制方向：rotate(-90) 后 X' 向上，Y' 向右
+            //   direction=above: text-anchor='start' + x=3, 文字从 (3,0) 沿 +X' 画 = 向上 (= 远离 track 方向 ✓)
+            //   direction=below: text-anchor='end' + x=3, 文字从 (3,0) 沿 -X' 画 = 向下 (= 远离 track 方向 ✓)
+            const labelG = svg.append('g')
+              .attr('transform', `translate(${labelX}, ${labelY}) rotate(-90)`)
+              .style('cursor', 'pointer');
+            const labelText = labelG.append('text')
+              .attr('x', 3).attr('y', 0)
+              .attr('text-anchor', direction === 'above' ? 'start' : 'end')
+              .attr('font-size', '9px')
+              .attr('font-weight', '700')
+              .attr('fill', '#1e293b')
+              .text(`${snp.pos}(${snp.ref}/${snp.alt})`);
+
+            // Hover 高亮: tooltip + 红点放大 + 两条虚线变粗
+            const fullText = `<div class="font-black text-emerald-300 uppercase tracking-widest text-[10px] mb-1">SNP</div>
+              <div class="flex justify-between gap-3"><span class="text-slate-400">Position</span><span class="font-bold">${snp.pos}</span></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-400">Ref</span><span class="font-bold">${snp.ref}</span></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-400">Alt</span><span class="font-bold">${snp.alt}</span></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-400">ID</span><span class="font-bold">${snp.id}</span></div>`;
+            const setHighlight = (on) => {
+              if (on) {
+                tooltip.style('display', 'block').html(fullText);
+                redDot.attr('r', 6).attr('fill', '#b91c1c');
+                vertLine.attr('stroke-width', 2).attr('opacity', 1);
+                branchLine.attr('stroke-width', 2).attr('opacity', 1);
+                labelText.attr('fill', '#b91c1c');
+              } else {
+                tooltip.style('display', 'none');
+                redDot.attr('r', 3.5).attr('fill', '#e8412e');
+                vertLine.attr('stroke-width', 1).attr('opacity', 0.7);
+                branchLine.attr('stroke-width', 1).attr('opacity', 0.5);
+                labelText.attr('fill', '#1e293b');
+              }
+            };
+            labelG
+              .on('mouseover', (e) => { setHighlight(true); })
+              .on('mousemove', (e) => {
+                tooltip.style('left', (e.clientX + 14) + 'px').style('top', (e.clientY - 30) + 'px');
+              })
+              .on('mouseout', () => { setHighlight(false); });
+          });
+        });
+      };
+
+      drawGeneRow(geneA, rowAY, geneA.gene.id, 'above');
+      drawGeneRow(geneB, rowBY, geneB.gene.id, 'below');
+
+      // Connecting lines between homologous CDS regions (simplified)
+      const cdsA = geneA.features.filter(f => f.type === 'CDS').sort((a, b) => a.start - b.start);
+      const cdsB = geneB.features.filter(f => f.type === 'CDS').sort((a, b) => a.start - b.start);
+      const minPairs = Math.min(cdsA.length, cdsB.length);
+      for (let i = 0; i < minPairs; i++) {
+        svg.append('line')
+          .attr('x1', x(cdsA[i].start + (cdsA[i].end - cdsA[i].start)/2))
+          .attr('x2', x(cdsB[i].start + (cdsB[i].end - cdsB[i].start)/2))
+          .attr('y1', rowAY + trackHeight/2 + 2)
+          .attr('y2', rowBY - trackHeight/2 - 2)
+          .attr('stroke', '#cbd5e1')
+          .attr('stroke-width', 1)
+          .attr('stroke-dasharray', '4,3')
+          .attr('opacity', 0.6);
+      }
+
+      // Axis
+      const axisY = rowBY + 140;
+      svg.append('g')
+        .attr('transform', `translate(0, ${axisY})`)
+        .call(d3.axisBottom(x).tickFormat(d3.format(',.0f')).ticks(8))
+        .attr('class', 'text-slate-800 font-bold');
+      svg.append('text')
+        .attr('x', width/2).attr('y', axisY + 38)
+        .attr('text-anchor', 'middle')
+        .attr('class', 'text-xs font-black fill-slate-950 uppercase tracking-widest')
+        .text('Genomic Position (bp)');
+
+      // Legend
+      const legY = axisY + 55;
+      const legG = svg.append('g').attr('transform', `translate(${width/2 - 120}, ${legY})`);
+      const addLeg = (lx, c, t, h = 12, w = 18) => {
+        const g = legG.append('g').attr('transform', `translate(${lx}, 0)`);
+        g.append('rect').attr('width', w).attr('height', h).attr('y', -h/2).attr('fill', c).attr('rx', 2);
+        g.append('text').attr('x', w + 5).attr('y', 3).attr('font-size', '10px').attr('font-weight', '700').attr('fill', '#444').text(t);
+      };
+      addLeg(0, '#1e293b', 'CDS', 14, 18);
+      const intronLeg = legG.append('g').attr('transform', 'translate(60, 0)');
+      intronLeg.append('line').attr('x1', 0).attr('x2', 18).attr('y1', 0).attr('y2', 0).attr('stroke', '#64748b').attr('stroke-width', 2);
+      intronLeg.append('text').attr('x', 24).attr('y', 3).attr('font-size', '10px').attr('font-weight', '700').attr('fill', '#444').text('Intron');
+      addLeg(120, '#94a3b8', 'UTR', 14, 18);
+      addLeg(180, '#e8412e', 'SNP', 6, 6);
+    };
+
+    return {
+      comparisons, selectedSpecies, results,
+      loadingAvailable, loadingResults,
+      tableColumns, sortedResults,
+      formatSpeciesName, formatNum, truncate, sortBy, sortKey, sortOrder, selectSpecies
+    };
+  },
+  template: `
+    <div v-if="geneId" class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden pb-8">
+      <div class="px-8 py-5 border-b border-slate-100 flex items-center gap-3">
+        <el-icon class="text-emerald-600" :size="18"><data-line /></el-icon>
+        <h3 class="text-sm font-black text-slate-800 uppercase tracking-[0.15em]">Cross-Species Comparison</h3>
+      </div>
+
+      <div v-if="loadingAvailable" class="p-8 flex items-center justify-center">
+        <el-icon class="animate-spin text-emerald-500 mr-3" :size="20"><loading /></el-icon>
+        <span class="text-slate-500 font-medium">Checking available comparisons...</span>
+      </div>
+
+      <div v-else-if="!comparisons.length" class="p-8">
+        <div class="py-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+          <el-icon class="text-slate-300 mb-2" :size="32"><connection /></el-icon>
+          <p class="text-slate-400 font-medium">No cross-species comparisons available for this gene.</p>
+        </div>
+      </div>
+
+      <div v-else class="p-8 space-y-8">
+        <!-- Species Chips -->
+        <div>
+          <div class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3 ml-1">
+            Compare with ({{ comparisons.length }} species available)
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <button v-for="comp in comparisons" :key="comp.species"
+              class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border font-bold text-sm transition-all cursor-pointer"
+              :class="selectedSpecies === comp.species
+                ? 'bg-emerald-900 text-white border-emerald-900 shadow-lg shadow-emerald-900/20'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50'"
+              @click="selectSpecies(comp.species)">
+              <span>{{ formatSpeciesName(comp.species) }}</span>
+              <span class="text-[10px] font-black px-2 py-0.5 rounded-md"
+                :class="selectedSpecies === comp.species ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'">
+                {{ comp.gene_pairs.length }} pair{{ comp.gene_pairs.length > 1 ? 's' : '' }}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Loading Results -->
+        <div v-if="loadingResults" class="flex items-center justify-center py-10">
+          <el-icon class="animate-spin text-emerald-500 mr-3" :size="20"><loading /></el-icon>
+          <span class="text-slate-500 font-medium">Loading comparison results...</span>
+        </div>
+
+        <!-- Results Content -->
+        <template v-if="results.length && !loadingResults">
+          <!-- Gene Structure Comparison Track -->
+          <div class="bg-white rounded-2xl border border-slate-200/50 p-6 shadow-sm">
+            <div class="flex items-center gap-3 mb-4">
+              <el-icon class="text-emerald-600" :size="16"><data-line /></el-icon>
+              <div class="text-[10px] font-black uppercase tracking-widest text-slate-400">Gene Structure Comparison</div>
+            </div>
+            <div id="comparison-track" class="w-full min-h-[280px] relative"></div>
+          </div>
+
+          <!-- Summary Cards -->
+          <div>
+            <div class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-4 ml-1">Summary Cards</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div v-for="(r, idx) in results" :key="idx"
+                class="bg-slate-50 rounded-2xl border border-slate-200/50 p-6 hover:bg-emerald-50/30 transition-colors">
+                <!-- Gene pair header -->
+                <div class="flex items-center gap-2 mb-5 pb-4 border-b border-slate-200">
+                  <span class="text-xs font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-md truncate max-w-[180px]" :title="r.gene1">{{ r.gene1 }}</span>
+                  <span class="text-slate-300 text-lg">&#8596;</span>
+                  <span class="text-xs font-black text-indigo-800 bg-indigo-100 px-2.5 py-1 rounded-md truncate max-w-[180px]" :title="r.gene2">{{ r.gene2 }}</span>
+                </div>
+                <!-- Pi values -->
+                <div class="grid grid-cols-2 gap-3 mb-5">
+                  <div class="bg-white rounded-xl p-3 border border-slate-100">
+                    <div class="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Pi ({{ formatSpeciesName(speciesId) }})</div>
+                    <div class="text-lg font-black text-slate-800">{{ formatNum(r.pi_test_mean) }}</div>
+                  </div>
+                  <div class="bg-white rounded-xl p-3 border border-slate-100">
+                    <div class="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Pi ({{ formatSpeciesName(selectedSpecies) }})</div>
+                    <div class="text-lg font-black text-slate-800">{{ formatNum(r.pi_ref_mean) }}</div>
+                  </div>
+                </div>
+                <!-- MK / MKA -->
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="bg-white rounded-xl p-3 border border-slate-100">
+                    <div class="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-2">MK Test</div>
+                    <div class="space-y-1">
+                      <div class="flex justify-between"><span class="text-[10px] text-slate-500 font-medium">NI</span><span class="text-xs font-bold text-slate-700">{{ formatNum(r.NI_MK) }}</span></div>
+                      <div class="flex justify-between"><span class="text-[10px] text-slate-500 font-medium">p-value</span><span class="text-xs font-bold" :class="r.p_val_MK < 0.05 ? 'text-red-600' : 'text-slate-700'">{{ formatNum(r.p_val_MK) }}</span></div>
+                    </div>
+                  </div>
+                  <div class="bg-white rounded-xl p-3 border border-slate-100">
+                    <div class="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-2">MKA Test</div>
+                    <div class="space-y-1">
+                      <div class="flex justify-between"><span class="text-[10px] text-slate-500 font-medium">NI</span><span class="text-xs font-bold text-slate-700">{{ formatNum(r.NI_MKA) }}</span></div>
+                      <div class="flex justify-between"><span class="text-[10px] text-slate-500 font-medium">p-value</span><span class="text-xs font-bold" :class="r.p_val_MKA < 0.05 ? 'text-red-600' : 'text-slate-700'">{{ formatNum(r.p_val_MKA) }}</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Detail Table -->
+          <div>
+            <div class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-4 ml-1">Detail Table</div>
+            <div class="overflow-x-auto rounded-2xl border border-slate-200">
+              <table class="w-full text-sm">
+                <thead class="bg-slate-50 sticky top-0">
+                  <tr>
+                    <th v-for="col in tableColumns" :key="col.key"
+                      class="px-4 py-3 text-left text-[10px] font-black text-slate-800 uppercase tracking-widest border-b-2 border-slate-200 cursor-pointer hover:bg-slate-100 select-none whitespace-nowrap"
+                      @click="sortBy(col.key)">
+                      {{ col.label }}
+                      <span v-if="sortKey === col.key" class="ml-1">{{ sortOrder === 'asc' ? '&#9650;' : '&#9660;' }}</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, idx) in sortedResults" :key="idx"
+                    class="border-b border-slate-100 transition-colors"
+                    :class="idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'">
+                    <td class="px-4 py-3 font-bold text-emerald-800 text-xs whitespace-nowrap" :title="row.gene1">{{ truncate(row.gene1, 20) }}</td>
+                    <td class="px-4 py-3 font-bold text-indigo-800 text-xs whitespace-nowrap" :title="row.gene2">{{ truncate(row.gene2, 20) }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ row.Dn }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ row.Ds }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ row.Pn }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ row.Ps }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ formatNum(row.pi_test_mean) }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ formatNum(row.pi_ref_mean) }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ formatNum(row.NI_MK) }}</td>
+                    <td class="px-4 py-3 font-bold" :class="row.p_val_MK < 0.05 ? 'text-red-600' : 'text-slate-700'">{{ formatNum(row.p_val_MK) }}</td>
+                    <td class="px-4 py-3 text-slate-700">{{ formatNum(row.NI_MKA) }}</td>
+                    <td class="px-4 py-3 font-bold" :class="row.p_val_MKA < 0.05 ? 'text-red-600' : 'text-slate-700'">{{ formatNum(row.p_val_MKA) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  `
+};
+
+/* ============================================================
+   Main App
+   ============================================================ */
+const App = {
+  components: { SequenceHighlighter, CrossSpeciesComparison },
+  setup() {
+    const currentSpecies = ref('cotton');
+    const geneId = ref('Ghir_A05_G03165');
+    const loading = ref(false);
+    const geneData = ref(null);
+    const cdsSequence = ref('GATAGGCATAAGAAGGAGCACGTACTAACGCGGCTGCGCGGAATAAATGTTATCGGAGATCGGGCCAATTACCTGTCTTAGTGCTACGAAAGCTATCGCCAGGGTGATTCCTGACCTGGACGCGATACCCTACCATACCATGTCTAGGATCGTGAATGAAAGACCAAGAACGTCCAATTTGGCATTCAATTTACTCGACCCTATATCTCTTCCGGATCGGGAGGCACAAGGAACAGGTGGCAGATGTTCATCCAATCCCTACGGCGACTGCAAAGTGGAGTTCCATTACGTGGTAACCGCGAATCCCCAAACCTGACCCCCAGTCCCCTCACCACTTCAAATCCTGTCGCACACTATGTGGTGTGACGGGGTAGTTCGTTTTTATCGCGTGATTGGTTAAATCCAAGGTCCGAAAATCATGAGTAGACCATACGAACTCGCGCCGGGCGCGTTAGCGGTATTTGAAGGATGTATCGGCCTATCCCTGGGAATATGTATAGATGAGATATATCTCCTAAGCTGCGCCAAAAGGAGCAGGACCAATGCTGAGGACCGACCTTTGTCCACGCGTGCTCGTTGTCCACATGTACAACTCGTACAAGTCGGTCAAGTGTGTGTGTTAAAGCAATGCGTAAAAAGTCGGACTCGTTAACTCTAGAAGTCACGCAGTTCCTGGGCAAGAAAATGTAGGTGCCGGCTGGCCAATGGTAGGCGTAATTTACCGCCGTACTGCAGGTATTGCTGTCCGTTTCTGCGGTATCGCAGCTGACGAAGGACCTACTGGTCCAGTCGCCTCTCGCCTTGCTAGTGGTTAGGACAGGCTGCCTAGGCCTGTGTGATCTGGCCCTTGCCAAGCCGTAGCTGCACTTAGGCAACGACATTTACCGATTGGTTCATTAGGCTCGTGGGAGTCTCGTGGGGGCGCGTTGGATGAAGCGCCTCTCGTACACCGCCCTCAGTGGGCCAAACGCAACCTTACTTACATGGCTGATAT');
+    const proteinSequence = ref('DRHKKEHVLTRLRGINVIGDRANYLSYCESYRQGDSWPGRTPTIPCLGSVNEDQERSQFGIQFTRPYISSGSGGTRNRWQMFIQSLRRLQSGVPLRGNRESPNLTPSPLTTSNPVAHYVVCRGSSFLSRDWLIQGPKIMSRPYELAPGALAVFEGCIGLSLGICIDEIYLLSCAKRSRTNAEDRPLSTRARCPHVQLVQSWSNAKVSGLVNSRSHAVPGQENVGAGWPMVGVIYRRTAGIAVRFCGIAADEGPTGPVASRLASGQDRLPRPVWSGPCQAVAALRQRHLPIGSLGSWESRGGALDEAPLVHRPQWAKRNLTYMADAI');
+
+    const speciesList = [
+      { id: 'cotton', label: 'Cotton (Gossypium hirsutum)' },
+      { id: 'Fragaria_spp', label: 'Fragaria Spp (Fragaria spp)' },
+      { id: 'Arachis_hypogaea', label: 'Arachis hypogaea (Peanut)' },
+      { id: 'sugarcane', label: 'Sugarcane (Saccharum officinarum)' },
+    ];
+
+    const summaryItems = computed(() => {
+      if (!geneData.value) return {};
+      return {
+        'Gene ID': geneData.value.gene.id,
+        'Chromosome': geneData.value.gene.chrom,
+        'Variants Found': geneData.value.snps.length,
+        'Locus Range': `${geneData.value.gene.start} - ${geneData.value.gene.end}`
+      };
+    });
+
+    const cdsHighlights = computed(() => {
+      if (!geneData.value) return [];
+      return geneData.value.snps.filter(s => s.cds_pos !== null).map(s => ({
+        pos: s.cds_pos, ref: s.ref, alt: s.alt, id: s.id
+      }));
+    });
+
+    const proteinHighlights = computed(() => {
+      if (!geneData.value) return [];
+      return geneData.value.snps.filter(s => s.protein_pos !== null).map(s => ({
+        pos: s.protein_pos, ref: s.ref, alt: s.alt, id: s.id
+      }));
+    });
+
+    /* ---- SNP Sorting ---- */
+    const snpSortKey = ref('');
+    const snpSortOrder = ref('asc');
+    const sortedSnps = computed(() => {
+      if (!geneData.value) return [];
+      const list = [...geneData.value.snps];
+      if (!snpSortKey.value) return list;
+      list.sort((a, b) => {
+        const aVal = a[snpSortKey.value];
+        const bVal = b[snpSortKey.value];
+        if (typeof aVal === 'string' && typeof bVal === 'string') {
+          return snpSortOrder.value === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+        }
+        const na = Number(aVal) || 0;
+        const nb = Number(bVal) || 0;
+        return snpSortOrder.value === 'asc' ? na - nb : nb - na;
+      });
+      return list;
+    });
+    const sortSnpsBy = (key) => {
+      if (snpSortKey.value === key) {
+        snpSortOrder.value = snpSortOrder.value === 'asc' ? 'desc' : 'asc';
+      } else {
+        snpSortKey.value = key;
+        snpSortOrder.value = 'asc';
+      }
+    };
+
+    /* ---- MOCK SNP DATA ---- */
+    /* 5 exon blocks spread across a ~25kb gene range
+       Block1: 5'UTR + CDS | Block2-4: CDS | Block5: CDS + 3'UTR
+       Intron lines are computed automatically from CDS+UTR gaps */
+    const mockGeneData = {
+      gene: { id: 'Ghir_A05_G03165', chrom: 'A05', start: 38875000, end: 38900000, strand: '+' },
+      features: [
+        { type: 'five_prime_UTR', start: 38876000, end: 38876300 },
+        { type: 'CDS', start: 38876300, end: 38876800 },
+        { type: 'CDS', start: 38882000, end: 38882600 },
+        { type: 'CDS', start: 38887000, end: 38887800 },
+        { type: 'CDS', start: 38892000, end: 38892700 },
+        { type: 'CDS', start: 38896500, end: 38897200 },
+        { type: 'three_prime_UTR', start: 38897200, end: 38897500 },
+      ],
+      snps: [
+        { chrom: 'A05', pos: 38876500, id: 'SNP_38876500', ref: 'A', alt: 'G', qual: '7510.97', af: '0.12', cds_pos: 50, protein_pos: 16 },
+        { chrom: 'A05', pos: 38876700, id: 'SNP_38876700', ref: 'C', alt: 'T', qual: '9617.2', af: '0.08', cds_pos: 150, protein_pos: 50 },
+        { chrom: 'A05', pos: 38882300, id: 'SNP_38882300', ref: 'G', alt: 'A', qual: '8420.5', af: '0.15', cds_pos: 250, protein_pos: 83 },
+        { chrom: 'A05', pos: 38882500, id: 'SNP_38882500', ref: 'T', alt: 'C', qual: '6200.1', af: '0.05', cds_pos: 350, protein_pos: 116 },
+        { chrom: 'A05', pos: 38887300, id: 'SNP_38887300', ref: 'A', alt: 'T', qual: '9100.3', af: '0.11', cds_pos: 450, protein_pos: 150 },
+        { chrom: 'A05', pos: 38887600, id: 'SNP_38887600', ref: 'C', alt: 'G', qual: '8800.5', af: '0.09', cds_pos: 530, protein_pos: 176 },
+        { chrom: 'A05', pos: 38892300, id: 'SNP_38892300', ref: 'G', alt: 'A', qual: '7300.2', af: '0.07', cds_pos: 580, protein_pos: 193 },
+        { chrom: 'A05', pos: 38896800, id: 'SNP_38896800', ref: 'A', alt: 'G', qual: '7800.7', af: '0.11', cds_pos: 620, protein_pos: 206 },
+        { chrom: 'A05', pos: 38879300, id: 'SNP_38879300', ref: 'G', alt: 'A', qual: '5500.0', af: '0.06', cds_pos: null, protein_pos: null },
+        { chrom: 'A05', pos: 38884500, id: 'SNP_38884500', ref: 'T', alt: 'C', qual: '6700.4', af: '0.10', cds_pos: null, protein_pos: null },
+        { chrom: 'A05', pos: 38890000, id: 'SNP_38890000', ref: 'A', alt: 'G', qual: '7200.6', af: '0.13', cds_pos: null, protein_pos: null },
+        { chrom: 'A05', pos: 38894500, id: 'SNP_38894500', ref: 'C', alt: 'T', qual: '6900.3', af: '0.08', cds_pos: null, protein_pos: null },
+      ]
+    };
+
+    const handleSearch = () => {
+      loading.value = true;
+      setTimeout(() => {
+        geneData.value = mockGeneData;
+        loading.value = false;
+        nextTick(() => drawTrack());
+      }, 600);
+    };
+
+    const drawTrack = () => {
+      if (!geneData.value) return;
+      const container = document.getElementById('gene-track');
+      const tooltip = d3.select('#track-tooltip');
+      if (!container) return;
+      container.innerHTML = '';
+
+      const width = container.clientWidth;
+      const height = 520;
+      const margin = { top: 80, right: 80, bottom: 80, left: 220 };
+      const svg = d3.select('#gene-track').append('svg')
+        .attr('width', width).attr('height', height)
+        .attr('viewBox', `0 0 ${width} ${height}`);
+
+      const gD = geneData.value.gene;
+      const pad = (gD.end - gD.start) * 0.05;
+      const x = d3.scaleLinear()
+        .domain([gD.start - pad, gD.end + pad])
+        .range([margin.left, width - margin.right]);
+
+      const trackY = 220;
+      const trackHeight = 24;
+
+      const features = geneData.value.features || [];
+      const cdss = features.filter(f => f.type === 'CDS').sort((a, b) => a.start - b.start);
+      const utrs = features.filter(f => f.type.includes('UTR')).sort((a, b) => a.start - b.start);
+      // Compute contiguous blocks from CDS + UTR (for intron line drawing)
+      const _all = [...cdss, ...utrs].map(f => ({ start: f.start, end: f.end })).sort((a, b) => a.start - b.start);
+      const blocks = [];
+      _all.forEach(f => {
+        if (blocks.length === 0 || f.start > blocks[blocks.length - 1].end) { blocks.push({ start: f.start, end: f.end }); }
+        else { blocks[blocks.length - 1].end = Math.max(blocks[blocks.length - 1].end, f.end); }
+      });
+
+      // 2. 画 CDS
+      cdss.forEach(f => {
+        svg.append('rect')
+          .attr('x', x(f.start))
+          .attr('y', trackY - trackHeight/2)
+          .attr('width', Math.max(2, x(f.end) - x(f.start)))
+          .attr('height', trackHeight)
+          .attr('fill', '#1e293b')
+          .attr('rx', 1)
+          .on('mouseover', (e) => {
+            tooltip.style('display', 'block').html(`
+              <div class="flex items-center gap-2 mb-2"><div class="w-3 h-3 rounded-sm" style="background:#1e293b"></div><div class="text-emerald-300 font-black uppercase tracking-wider text-[10px]">CDS</div></div>
+              <div class="space-y-1"><div class="flex justify-between gap-4"><span class="text-slate-400">Position</span><span class="font-bold">${f.start} - ${f.end}</span></div><div class="flex justify-between gap-4"><span class="text-slate-400">Length</span><span class="font-bold">${f.end - f.start} bp</span></div></div>
+            `).style('left', (e.clientX + 20) + 'px').style('top', (e.clientY - 40) + 'px');
+          })
+          .on('mouseout', () => tooltip.style('display', 'none'));
+      });
+
+      // 4. 画 UTR
+      utrs.forEach(f => {
+        svg.append('rect')
+          .attr('x', x(f.start))
+          .attr('y', trackY - trackHeight/2)
+          .attr('width', Math.max(2, x(f.end) - x(f.start)))
+          .attr('height', trackHeight)
+          .attr('fill', '#94a3b8')
+          .attr('rx', 1);
+      });
+
+      // 4. 画 intron 连接线
+      for (let i = 0; i < blocks.length - 1; i++) {
+        svg.append('line')
+          .attr('x1', x(blocks[i].end))
+          .attr('x2', x(blocks[i+1].start))
+          .attr('y1', trackY)
+          .attr('y2', trackY)
+          .attr('stroke', '#64748b')
+          .attr('stroke-width', 1.5);
+      }
+
+      // 6. 画 SNP (分叉虚线 + 竖排标签，参考 Image #15)
+      const snps = geneData.value.snps || [];
+      const trackTop = trackY - trackHeight / 2;
+      const dotY = trackTop - 30;
+
+      // 按 x 坐标排序并聚类 (间距 < 45px 视为聚集)
+      const clusterGap = 45;
+      const sorted = snps.map((s) => ({ ...s, sx: x(s.pos) })).sort((a, b) => a.sx - b.sx);
+      const clusters = [];
+      sorted.forEach((s) => {
+        if (clusters.length === 0) { clusters.push([s]); return; }
+        const last = clusters[clusters.length - 1];
+        if (s.sx - last[last.length - 1].sx < clusterGap) {
+          last.push(s);
+        } else {
+          clusters.push([s]);
+        }
+      });
+
+      clusters.forEach((cluster) => {
+        const n = cluster.length;
+        const baseHeight = 55;
+        const heightStep = 18;
+
+        cluster.forEach((snp, idx) => {
+          // 水平分叉偏移：中间为0，向两侧均匀展开
+          let hOffset = 0;
+          if (n > 1) {
+            const maxOffset = Math.min(60, (n - 1) * 14);
+            const step = n === 1 ? 0 : (2 * maxOffset) / (n - 1);
+            hOffset = -maxOffset + idx * step;
+          }
+
+          // 垂直高度：聚集越多，高度越高，确保不重叠
+          const vOffset = baseHeight + idx * heightStep + (n > 1 ? 10 : 0);
+          const labelX = snp.sx + hOffset;
+          const labelY = trackTop - vOffset;
+
+          // 竖直虚线 (从灰色横轴上边缘到红点)
+          const vertLine = svg.append('line')
+            .attr('x1', snp.sx).attr('x2', snp.sx)
+            .attr('y1', trackTop).attr('y2', dotY + 4)
+            .attr('stroke', '#e8412e')
+            .attr('stroke-width', 1)
+            .attr('stroke-dasharray', '2,2')
+            .attr('opacity', 0.7);
+
+          // 分叉虚线 (从红点倾斜到标签底部)
+          const branchLine = svg.append('line')
+            .attr('x1', snp.sx).attr('x2', labelX)
+            .attr('y1', dotY).attr('y2', labelY + 6)
+            .attr('stroke', '#e8412e')
+            .attr('stroke-width', 1)
+            .attr('stroke-dasharray', '2,2')
+            .attr('opacity', 0.7);
+
+          // SNP 圆点
+          const redDot = svg.append('circle')
+            .attr('cx', snp.sx).attr('cy', dotY)
+            .attr('r', 3.5).attr('fill', '#e8412e');
+
+          // 竖排文字标签 (旋转 -90°)
+          const labelG = svg.append('g')
+            .attr('transform', `translate(${labelX}, ${labelY}) rotate(-90)`)
+            .style('cursor', 'pointer');
+          const labelText = labelG.append('text')
+            .attr('x', 3).attr('y', 0)
+            .attr('text-anchor', 'start')
+            .attr('font-size', '9px')
+            .attr('font-weight', '700')
+            .attr('fill', '#1e293b')
+            .text(`${snp.pos}(${snp.ref}/${snp.alt})`);
+
+          // Hover 高亮 + tooltip
+          const setHighlight = (on) => {
+            if (on) {
+              tooltip.style('display', 'block').html(`
+                <div class="flex items-center gap-2 mb-2"><div class="w-3 h-3 rounded-full" style="background:#e8412e"></div><div class="text-red-300 font-black uppercase tracking-wider text-[10px]">SNP</div></div>
+                <div class="space-y-1"><div class="flex justify-between gap-4"><span class="text-slate-400">Position</span><span class="font-bold">${snp.pos}</span></div><div class="flex justify-between gap-4"><span class="text-slate-400">Alleles</span><span class="font-bold">${snp.ref} / ${snp.alt}</span></div></div>
+              `);
+              redDot.attr('r', 6).attr('fill', '#b91c1c');
+              vertLine.attr('stroke-width', 2).attr('opacity', 1);
+              branchLine.attr('stroke-width', 2).attr('opacity', 1);
+              labelText.attr('fill', '#b91c1c');
+            } else {
+              tooltip.style('display', 'none');
+              redDot.attr('r', 3.5).attr('fill', '#e8412e');
+              vertLine.attr('stroke-width', 1).attr('opacity', 0.7);
+              branchLine.attr('stroke-width', 1).attr('opacity', 0.7);
+              labelText.attr('fill', '#1e293b');
+            }
+          };
+          labelG
+            .on('mouseover', (e) => { setHighlight(true); })
+            .on('mousemove', (e) => {
+              tooltip.style('left', (e.clientX + 14) + 'px').style('top', (e.clientY - 30) + 'px');
+            })
+            .on('mouseout', () => { setHighlight(false); });
+        });
+      });
+
+      // 7. 基因名
+      svg.append('text')
+        .attr('x', margin.left - 12)
+        .attr('y', trackY + 5)
+        .attr('text-anchor', 'end')
+        .attr('font-size', '13px')
+        .attr('font-weight', '800')
+        .attr('font-style', 'italic')
+        .attr('fill', '#1e293b')
+        .text(gD.id);
+
+      // 8. 坐标轴
+      const axisY = trackY + 60;
+      svg.append('g')
+        .attr('transform', `translate(0, ${axisY})`)
+        .call(d3.axisBottom(x).tickFormat(d3.format(',.0f')).ticks(8))
+        .attr('class', 'text-slate-800 font-bold');
+      svg.append('text')
+        .attr('x', width/2).attr('y', axisY + 50)
+        .attr('text-anchor', 'middle')
+        .attr('class', 'text-xs font-black fill-slate-950 uppercase tracking-widest')
+        .text('Genomic Position (bp)');
+
+      // 9. 图例
+      const legY = axisY + 75;
+      const legG = svg.append('g').attr('transform', `translate(${width/2 - 140}, ${legY})`);
+      const addLeg = (lx, c, t, h = 14, w = 20) => {
+        const g = legG.append('g').attr('transform', `translate(${lx}, 0)`);
+        g.append('rect').attr('width', w).attr('height', h).attr('y', -h/2).attr('fill', c).attr('rx', 2);
+        g.append('text').attr('x', w + 6).attr('y', 4).attr('font-size', '11px').attr('font-weight', '700').attr('fill', '#444').text(t);
+      };
+      addLeg(0, '#1e293b', 'CDS', 16, 20);
+      const intronLeg = legG.append('g').attr('transform', 'translate(70, 0)');
+      intronLeg.append('line').attr('x1', 0).attr('x2', 20).attr('y1', 0).attr('y2', 0).attr('stroke', '#64748b').attr('stroke-width', 2);
+      intronLeg.append('text').attr('x', 26).attr('y', 4).attr('font-size', '11px').attr('font-weight', '700').attr('fill', '#444').text('Intron');
+      addLeg(140, '#94a3b8', 'UTR', 16, 20);
+      addLeg(210, '#e8412e', 'SNP', 8, 8);
+    };
+
+    const copyCDS = () => {
+      navigator.clipboard.writeText(`>${geneId.value} (CDS)\n${cdsSequence.value}`);
+      ElMessage.success('CDS sequence copied to clipboard!');
+    };
+    const copyProtein = () => {
+      navigator.clipboard.writeText(`>${geneId.value} (protein)\n${proteinSequence.value}`);
+      ElMessage.success('Protein sequence copied to clipboard!');
+    };
+
+    onMounted(() => { handleSearch(); });
+
+    return {
+      currentSpecies, geneId, loading, geneData,
+      speciesList, summaryItems,
+      cdsSequence, proteinSequence,
+      cdsHighlights, proteinHighlights,
+      sortedSnps, snpSortKey, snpSortOrder, sortSnpsBy,
+      handleSearch, copyCDS, copyProtein
+    };
+  }
+};
+
+createApp(App).use(ElementPlus).mount('#app');
+</script>
+</body>
+</html>

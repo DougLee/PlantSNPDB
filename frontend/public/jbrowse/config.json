@@ -1,0 +1,92 @@
+{
+    "assemblies": [
+        {
+            "name": "Cotton_T2T_V2",
+            "sequence": {
+                "type": "ReferenceSequenceTrack",
+                "trackId": "Cotton_T2T_V2-ReferenceSequenceTrack",
+                "adapter": {
+                    "type": "IndexedFastaAdapter",
+                    "fastaLocation": {
+                        "uri": "/data/cotton/01_ZM113_T2T_V2.genome.fa",
+                        "locationType": "UriLocation"
+                    },
+                    "faiLocation": {
+                        "uri": "/data/cotton/01_ZM113_T2T_V2.genome.fa.fai",
+                        "locationType": "UriLocation"
+                    }
+                }
+            }
+        }
+    ],
+    "tracks": [
+        {
+            "type": "VariantTrack",
+            "trackId": "Cotton_SNPs",
+            "name": "Cotton S419 Filtered SNPs",
+            "assemblyNames": [
+                "Cotton_T2T_V2"
+            ],
+            "adapter": {
+                "type": "VcfTabixAdapter",
+                "vcfGzLocation": {
+                    "uri": "/data/cotton/05_S419.all.SNP.filter.miss0.2.maf0.05.vcf.gz",
+                    "locationType": "UriLocation"
+                },
+                "index": {
+                    "location": {
+                        "uri": "/data/cotton/05_S419.all.SNP.filter.miss0.2.maf0.05.vcf.gz.tbi",
+                        "locationType": "UriLocation"
+                    },
+                    "indexType": "TBI"
+                }
+            }
+        }
+    ],
+    "defaultSession": {
+        "name": "Cotton Default Session",
+        "views": [
+            {
+                "id": "linearGenomeView",
+                "type": "LinearGenomeView",
+                "tracks": [
+                    {
+                        "type": "ReferenceSequenceTrack",
+                        "configuration": "Cotton_T2T_V2-ReferenceSequenceTrack",
+                        "displays": [
+                            {
+                                "type": "LinearReferenceSequenceDisplay",
+                                "height": 180,
+                                "configuration": "Cotton_T2T_V2-ReferenceSequenceTrack-LinearReferenceSequenceDisplay"
+                            }
+                        ]
+                    },
+                    {
+                        "type": "VariantTrack",
+                        "configuration": "Cotton_SNPs",
+                        "displays": [
+                            {
+                                "type": "LinearVariantDisplay",
+                                "height": 450,
+                                "configuration": "Cotton_SNPs-LinearVariantDisplay"
+                            }
+                        ]
+                    }
+                ],
+                "location": "A01:38,200..38,350"
+            }
+        ]
+    },
+    "configuration": {
+        "theme": {
+            "palette": {
+                "primary": {
+                    "main": "#064e3b"
+                },
+                "secondary": {
+                    "main": "#34d399"
+                }
+            }
+        }
+    }
+}
