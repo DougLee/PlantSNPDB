@@ -3,6 +3,7 @@ Tests for geo data import + API endpoint.
 Run with: python -m pytest test_geo_api.py -v
 """
 
+import gzip
 import sqlite3
 
 import openpyxl
@@ -10,8 +11,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db
+from app.infra.vcf import scan_site
 from app.tasks import pipeline_db
 import import_geo
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_last_vcf_sample_keeps_its_gt(tmp_path, ending):
+    vcf = tmp_path / "samples.vcf.gz"
+    with gzip.open(vcf, "wb") as handle:
+        handle.write(("chr1\t7\t.\tA\tG\t.\tPASS\t.\tGT\t0/0\t1/1" + ending).encode())
+    assert scan_site(str(vcf), "chr1", 7) == ("A", "G", ["0/0", "1/1"])
 
 
 # ──────────────────────────────────────────────

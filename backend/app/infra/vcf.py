@@ -138,7 +138,7 @@ def scan_site(vcf_path: str, chrom: str, pos: int) -> tuple[str, str, list[str]]
                     continue
                 if chrom not in line[:30]:
                     continue
-                cols = line.split("\t", 9)
+                cols = line.rstrip("\r\n").split("\t", 9)
                 if cols[0] == chrom and int(cols[1]) == pos:
                     return cols[3], cols[4], cols[9].split("\t")
     except Exception:
